@@ -50,7 +50,7 @@ typedef int32_t (*emmc_fn)(int32_t block, int32_t bytes, void *buf);   /* 0 on s
 extern int32_t fw_textf(void *bmp, const void *font, int32_t x, int32_t y, int32_t maxlen, const char *fmt, ...);
 extern const char fw_font5[];
 extern void fw_fillrect(void *bmp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t colour);
-extern volatile int32_t fw_amp_env[];       /* [3 * t + 1]: track t's AMP envelope level */
+extern volatile int32_t fw_amp_level[];     /* [2 * t + 1]: track t's AMP envelope level (core 4.4+) */
 
 /* ---- palette layout -------------------------------------------------------------------------------- */
 #define ENTRIES 41
@@ -364,7 +364,7 @@ void ledc_tick(void *ctrl)
     /* standby: any sound counts as activity, so the show never covers a playing pattern */
     int32_t sound = 0;
     for (int32_t t = 0; t < 8; t++)
-        if (fw_amp_env[3 * t + 1])
+        if (fw_amp_level[2 * t + 1])
             sound = 1;
     fx_ticks++;
     for (int32_t k = 0; k < 16; k++) {        /* the heat cools, about two seconds */
