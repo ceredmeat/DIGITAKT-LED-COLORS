@@ -4,15 +4,27 @@ Recolour the Digitakt's key lights, give each track its own colour, and add ligh
 a heat map of your pattern, ripples when you press a key, breathing keys at rest, and a
 standby light show.
 
-- **Mod:** `ledcolors` 1.1, for Elekloader
+- **Mod:** `ledcolors` 1.1.3, for Elekloader
 - **Digitakt MKI, OS 1.54 only**
-- **Needs in the build:** `core` (4.0 or later) and `seq-events`
+- **Needs in the build:** `core` (4.4 or later) and `seq-events`
 - **Works with, if it's there:** `djfilter` 0.6 or later (HEAT follows the DJ filter), `digiarcade`
   (the trig keys light up for every game) and `visuals` (the trig keys follow the screensaver)
 
 ---
 
 ## Quick start
+
+Version 1.1.3 fixes the edit preview: changing a TRK n COLOR row now shows every track's colour on
+the trig keys for 3 seconds (the track you're editing blinks), and the key press that ends an LED
+SHOW demo now also does its normal job.
+
+Version 1.1.2 fixes the trig keys going dark (and the other keys drifting purple and blue) after
+switching machines when DIGIARCADE or VISUALS isn't in the build. The mod now checks that those
+mods are really there before following their lights.
+
+Version 1.1.1 fixes standby sound detection: it uses Core's AMP envelope (`fw_amp_level`), not
+the FILTER envelope (`fw_amp_env`). Engines that do not update the filter envelope should no
+longer start the standby show over trig lights. The change is built for Core 4.4 or later.
 
 1. Add `ledcolors` (plus `core` and `seq-events`) to your build in Elekloader, then flash it.
 2. On the Digitakt, open **SETTINGS** and scroll to the bottom.
@@ -235,6 +247,9 @@ about 2 seconds after your last change.
 
 | Version | What changed |
 |---|---|
+| 1.1.3 | TRK n COLOR rows preview every track's colour on the trig keys (the edited track blinks). The press that ends an LED SHOW demo also does its job. |
+| 1.1.2 | Fix: trig keys went dark and the other keys drifted purple/blue after a machine switch when DIGIARCADE or VISUALS wasn't in the build (a missing mod was read as present). |
+| 1.1.1 | Standby sound detection now reads the AMP envelope (`fw_amp_level`, Core 4.4+) instead of the FILTER envelope (`fw_amp_env`). |
 | 1.1 | BLOOM, a self-growing light show. While recording only RIPPLE shows: BREATH and the screensaver lights wait. |
 | 1.0 | The trig keys light up for DIGIARCADE's games and follow VISUALS' screensavers. |
 | 0.9 | Editing CUSTOM red shows the edit even when the active track has its own colour. |
@@ -254,7 +269,10 @@ about 2 seconds after your last change.
 Tested on a Digitakt MKI, OS 1.54: themes and custom colours (including editing RED with a coloured
 track active), per-track colours, quick mute (TRK + FUNC) showing green/red, LED FX (HEAT, RIPPLE,
 BREATH), HEAT following the DJ filter, and settings surviving a power cycle. 1.0 and 1.1 (the
-DIGIARCADE game lights, BLOOM and only RIPPLE while recording) are tested on the unit too.
+DIGIARCADE game lights, BLOOM and only RIPPLE while recording) are tested on the unit too. Versions
+1.1.2 and 1.1.3 are tested on a Digitakt MKI running OS 1.54/Core 4.5. Version
+1.1.1 was built for OS 1.54/Core 4.5 and boots in one Digitakt MKI, but its standby fix has not yet
+been independently checked across non-ONESHOT engines.
 
 ---
 

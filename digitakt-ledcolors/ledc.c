@@ -50,7 +50,13 @@ typedef int32_t (*emmc_fn)(int32_t block, int32_t bytes, void *buf);   /* 0 on s
 extern int32_t fw_textf(void *bmp, const void *font, int32_t x, int32_t y, int32_t maxlen, const char *fmt, ...);
 extern const char fw_font5[];
 extern void fw_fillrect(void *bmp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t colour);
-extern volatile int32_t fw_amp_env[];       /* [3 * t + 1]: track t's AMP envelope level */
+extern volatile int32_t fw_amp_level[];     /* [2 * t + 1]: track t's AMP envelope level (core 4.4+) */
+/* 1.1.2: a missing weak import is not 0 here: it reads as core's core_zero, which is only 16 bytes long, so
+ * [16] read the byte after it, a core variable that machine changes set: the ARCADE path then lit nothing on
+ * the trigs and drifted the other keys until a project load cleared it. ledc_absent is exported by no mod,
+ * so it always lands where a missing import does; a mod is in the build only when its address differs. */
+extern volatile uint8_t ledc_absent[] __attribute__((weak));
+#define IN_BUILD(p) ((p) && (const volatile void *)(p) != (const volatile void *)ledc_absent)
 
 /* ---- palette layout -------------------------------------------------------------------------------- */
 #define ENTRIES 41
@@ -114,6 +120,8 @@ static int32_t edit;                          /* the family the RGB rows edit */
 static int32_t ticks;                         /* ev_tick count until init */
 static int32_t preview;                       /* ticks left to show the preview */
 static int32_t preview_all;                   /* the preview shows every family */
+static int32_t preview_trk = -1;              /* 1.1.3: a TRK n COLOR change: the TRK view, track n blinking */
+static int32_t demo;                          /* 1.1.3: the show is the LED SHOW demo, not standby */
 static uint8_t ready;
 
 /* ---- standby light show ---------------------------------------------------------------------------- */
@@ -233,7 +241,8 @@ static void apply(void)
     ov = -1;
     /* 0.9: while RED is being edited (its preview showing), the track's colour steps aside so the edit shows */
     int32_t editing_red = preview > 0 && !preview_all && edit == F_RED;
-    if (!trk_held && !editing_red && cur_trk >= 0 && cur_trk < TRACKS && trk_col[cur_trk])
+    int32_t trk_preview = preview > 0 && preview_trk >= 0;   /* 1.1.3: every track shows its own colour */
+    if (!trk_held && !editing_red && !trk_preview && cur_trk >= 0 && cur_trk < TRACKS && trk_col[cur_trk])
         ov = trk_col[cur_trk] - 1;
     rebuild(TAB_A, stock_a);
     rebuild(TAB_B, stock_b);
@@ -344,8 +353,12 @@ void ledc_tick(void *ctrl)
         set_theme(theme);
         return;
     }
-    if (preview > 0 && --preview == 0 && edit == F_RED && cur_trk >= 0 && trk_col[cur_trk])
-        apply();                              /* the red edit's preview is over: the track's colour again */
+    if (preview > 0 && --preview == 0) {
+        int32_t was_trk = preview_trk >= 0;
+        preview_trk = -1;
+        if ((was_trk || edit == F_RED) && cur_trk >= 0 && trk_col[cur_trk])
+            apply();                          /* the preview is over: the track's colour again */
+    }                              /* the red edit's preview is over: the track's colour again */
     if (trk_held && trk_timeout > 0 && --trk_timeout == 0)
         trk_view_end();                       /* no TRK news for two seconds: show the pattern again */
     if (save_wait > 0 && --save_wait == 0)
@@ -364,7 +377,7 @@ void ledc_tick(void *ctrl)
     /* standby: any sound counts as activity, so the show never covers a playing pattern */
     int32_t sound = 0;
     for (int32_t t = 0; t < 8; t++)
-        if (fw_amp_env[3 * t + 1])
+        if (fw_amp_level[2 * t + 1])
             sound = 1;
     fx_ticks++;
     for (int32_t k = 0; k < 16; k++) {        /* the heat cools, about two seconds */
@@ -377,6 +390,7 @@ void ledc_tick(void *ctrl)
         showing = 0;
     } else if (idle_mode != IDLE_OFF && !showing && ++idle >= idle_ticks_for[idle_mode]) {
         showing = 1;
+        demo = 0;
         anim = 0;
     }
     if (showing)
@@ -389,7 +403,8 @@ void ledc_tick(void *ctrl)
 #define E_RELEASE 0x10
 static int32_t wake(void)
 {
-    int32_t was = showing;
+    int32_t was = showing && !demo;           /* 1.1.3: ending the LED SHOW demo doesn't take the key */
+    demo = 0;
     idle = 0;
     quiet = 0;
     showing = 0;
@@ -726,7 +741,7 @@ extern volatile int8_t djfilter_kv[] __attribute__((weak));
 static void dj_cut(int32_t *lo, int32_t *hi)
 {
     *lo = *hi = 0;
-    if (!djfilter_kv) return;
+    if (!djfilter_kv || (const volatile void *)djfilter_kv == (const volatile void *)ledc_absent) return;
     int32_t f = djfilter_kv[0], type = djfilter_kv[2], mix = djfilter_kv[7];
     if (type <= 1) { if (f < 64) *hi = (64 - f) * 2; else *lo = (f - 64) * 2; }   /* DJ, DJ4 */
     else if (type <= 3) *hi = 127 - f;                                           /* LP, LP4 */
@@ -803,7 +818,7 @@ extern volatile uint8_t digiarcade_leds[] __attribute__((weak));
 extern volatile uint8_t visuals_leds[] __attribute__((weak));   /* VISUALS 0.5: its screensavers, the same way */
 void ledc_frame(void *arg)
 {
-    if (ready && digiarcade_leds && digiarcade_leds[16]) {
+    if (ready && IN_BUILD(digiarcade_leds) && digiarcade_leds[16]) {
         uint32_t mgr = LED_MGR();
         static uint32_t neon;                     /* the other keys: an arcade's neon, drifting */
         static const uint8_t neon_fam[4] = { F_MAGENTA, F_CYAN, F_BLUE, F_LILAC };
@@ -819,7 +834,7 @@ void ledc_frame(void *arg)
             for (int32_t s = 0; s < 16; s++) if (trig_led[s] == led) trig = 1;
             if (!trig) LED_SET(mgr, led, 2, fade(neon_fam[(led / 3 + neon / 20) & 3], 1));
         }
-    } else if (ready && visuals_leds && visuals_leds[16] && !rec_on) {   /* the screensavers' lights: not while recording */
+    } else if (ready && IN_BUILD(visuals_leds) && visuals_leds[16] && !rec_on) {   /* the screensavers' lights: not while recording */
         uint32_t mgr = LED_MGR();
         for (int32_t s = 0; s < 16; s++) {
             int32_t c = visuals_leds[s], f = (c & 15) - 1;
@@ -834,6 +849,13 @@ void ledc_frame(void *arg)
             int32_t f = trk_col[s] ? trk_col[s] - 1 : F_RED;
             int32_t colour = (s == cur_trk && blink) ? 2 : rep[f];
             LED_SET(mgr, TRIG_LED(s), 2, colour);
+        }
+    } else if (ready && preview > 0 && preview_trk >= 0) {   /* 1.1.3: TRK n COLOR: the TRK view */
+        uint32_t mgr = LED_MGR();
+        int32_t blink = (++trk_frames / 8) & 1;
+        for (int32_t s = 0; s < TRACKS; s++) {
+            int32_t f = trk_col[s] ? trk_col[s] - 1 : F_RED;
+            LED_SET(mgr, TRIG_LED(s), 2, (s == preview_trk && blink) ? 2 : rep[f]);
         }
     } else if (ready && preview > 0) {
         uint32_t mgr = LED_MGR();
@@ -866,8 +888,13 @@ static void step_row(int32_t row, int32_t delta)
     int32_t d = delta > 0 ? 1 : -1;
     if (row >= ROW_T1) {                      /* TRK n COLOUR */
         step_track_colour(row - ROW_T1, d);
+        preview_trk = row - ROW_T1;           /* 1.1.3: show it, as holding TRK does */
+        preview_all = 0;
+        preview = 90;
+        apply();                              /* every track's own colour while it shows */
         return;
     }
+    preview_trk = -1;
     switch (row) {
     case ROW_THEME:
         set_theme((theme + d + THEMES) % THEMES);
@@ -890,6 +917,7 @@ static void step_row(int32_t row, int32_t delta)
     case ROW_SHOW:                            /* show it now, so the choice can be seen */
         show = (show + d + SHOWS) % SHOWS;
         showing = 1;
+        demo = 1;
         anim = 0;
         save_wait = 60;
         return;
