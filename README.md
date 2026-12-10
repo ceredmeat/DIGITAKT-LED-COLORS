@@ -3,10 +3,11 @@
 
 A custom LED theme editor, per-track colours, light effects and a standby light show for the **Elektron Digitakt MKI running OS 1.54**. The Elekloader mod adds theme selection, per-colour-family RGB editing, trig-key previews, and optional idle animations, with user settings saved across restarts.
 
-> **Device compatibility:** Version 1.1.3 has been **tested on a physical Digitakt MKI running OS 1.54**. Firmware modding always carries risk: keep a stock OS image and a project backup.
+> **Device compatibility:** Version 1.2 has been **tested on a physical Digitakt MKI running OS 1.54**. Firmware modding always carries risk: keep a stock OS image and a project backup.
 
 ## Features
 
+- **New in 1.2:** LED LOCKS (steps with p-locks glow their own colour), SCALE LIGHTS in the chromatic keyboard (LED SCALE and LED ROOT), LED LFO (the LFO key pulses with the track's LFO), the MOOD LAMP standby show, and LED FX SLOW (a slow colour wash behind your trigs).
 - **New in 1.1.3:** fixes the trig keys going dark after a machine switch when DIGIARCADE or VISUALS isn't in the build (1.1.2), TRK n COLOR rows now preview on the trig keys, and the standby show reads the AMP envelope (1.1.1).
 - **New in 1.1:** **BLOOM**, a standby show that grows itself (a cellular automaton on the 16 trig keys, each lit in the colour of its age). While recording, only RIPPLE shows: BREATH and the screensaver lights wait.
 - **New in 1.0:** the trig keys light up for every **DIGIARCADE** game ([DigiArcade](https://github.com/ceredmeat/DigiArcade)) and follow the **VISUALS** screensavers.
@@ -29,7 +30,7 @@ A custom LED theme editor, per-track colours, light effects and a standby light 
 | `ledc.c`, `ledc.s` | Mod source |
 | `common/heapbuf.h` | A shared helper the source includes (a heap buffer for saving) |
 | `mod.json` | Elekloader build and patch configuration |
-| `ledcolors-1.1.3.elemod` | Packaged mod for Elekloader |
+| `ledcolors-1.2.elemod` | Packaged mod for Elekloader |
 | `README.md` (in the mod folder) | How it works, every setting, FAQ |
 | `themes_preview.png` | Approximate theme preview |
 | `LICENSE` | GNU GPL v2 (this project is GPL-2.0-or-later) |

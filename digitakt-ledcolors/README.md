@@ -4,7 +4,7 @@ Recolour the Digitakt's key lights, give each track its own colour, and add ligh
 a heat map of your pattern, ripples when you press a key, breathing keys at rest, and a
 standby light show.
 
-- **Mod:** `ledcolors` 1.1.3, for Elekloader
+- **Mod:** `ledcolors` 1.2, for Elekloader
 - **Digitakt MKI, OS 1.54 only**
 - **Needs in the build:** `core` (4.4 or later) and `seq-events`
 - **Works with, if it's there:** `djfilter` 0.6 or later (HEAT follows the DJ filter), `digiarcade`
@@ -44,8 +44,12 @@ Everything you change is saved by itself about 2 seconds later and comes back at
 | **LED EDIT** | RED, ORANGE, YELLOW, GREEN, TEAL, CYAN, SKY, BLUE, LILAC, MAGENTA, WHITE | Which colour the three rows below edit (see "How the colours work"). |
 | **LED RED / GREEN / BLUE** | 0–31 | Mix the colour chosen in LED EDIT. Changing one switches the theme to CUSTOM. The trig keys show the result for 3 seconds. |
 | **LED IDLE** | OFF, 30S, 1M, 2M, 5M | How long the Digitakt must be silent and untouched before the standby light show starts. |
-| **LED SHOW** | COMET, RAINBOW, BREATHE, RAIN, SCANNER, SPARKLE, WAVE, HEARTBEAT, FIREWORKS, LITESHOW, BLOOM | Which standby show. Changing it plays the show straight away so you can see it. |
-| **LED FX** | OFF, HEAT, RIPPLE, BREATH, HEAT+RIP, RIP+BRTH, ALL | The light effects while you work (see "LED FX"). |
+| **LED SHOW** | COMET, RAINBOW, BREATHE, RAIN, SCANNER, SPARKLE, WAVE, HEARTBEAT, FIREWORKS, LITESHOW, BLOOM, MOOD LAMP | Which standby show. Changing it plays the show straight away so you can see it. |
+| **LED FX** | OFF, HEAT, RIPPLE, BREATH, HEAT+RIP, RIP+BRTH, ALL, SLOW, SLOW+RIP | The light effects while you work (see "LED FX"). |
+| **LED LOCKS** | OFF, or a colour | Steps with a p-lock glow in this colour in the grid instead of red (any page, while playing too). |
+| **LED SCALE** | OFF, MAJOR, MINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYD, PENTA MAJ, PENTA MIN, BLUES, HARM MIN | In the chromatic keyboard (FUNC + TRK), the keys of this scale light in the track's colour, the root in white, the rest dark. |
+| **LED ROOT** | C to B | The scale's root. C is the keyboard's trig 9, so it follows the sample's pitch, not TUNE. |
+| **LED LFO** | OFF, LFO 1, LFO 2 | The LFO page key pulses with the active track's LFO, brighter as it rises (audio tracks). |
 | **TRK 1–16 COLOR** | THEME, or any colour | Each track's own colour (see "Track colours"). |
 
 ---
@@ -247,6 +251,7 @@ about 2 seconds after your last change.
 
 | Version | What changed |
 |---|---|
+| 1.2 | New: LED LOCKS (steps with p-locks glow their own colour), LED SCALE and LED ROOT (scale lights in the chromatic keyboard), LED LFO (the LFO key pulses with the track's LFO), MOOD LAMP (a soft colour-drifting standby show) and LED FX SLOW (a slow wash behind your trigs that moves a key each loop). |
 | 1.1.3 | TRK n COLOR rows preview every track's colour on the trig keys (the edited track blinks). The press that ends an LED SHOW demo also does its job. |
 | 1.1.2 | Fix: trig keys went dark and the other keys drifted purple/blue after a machine switch when DIGIARCADE or VISUALS wasn't in the build (a missing mod was read as present). |
 | 1.1.1 | Standby sound detection now reads the AMP envelope (`fw_amp_level`, Core 4.4+) instead of the FILTER envelope (`fw_amp_env`). |

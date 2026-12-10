@@ -129,9 +129,9 @@ enum { IDLE_OFF, IDLE_30S, IDLE_1M, IDLE_2M, IDLE_5M, IDLES };
 static const char *const idle_name[IDLES] = {"OFF", "30S", "1M", "2M", "5M"};
 static const int32_t idle_ticks_for[IDLES] = {0, 30 * 30, 60 * 30, 120 * 30, 300 * 30};
 enum { SHOW_COMET, SHOW_RAINBOW, SHOW_BREATHE, SHOW_RAIN, SHOW_SCANNER, SHOW_SPARKLE, SHOW_WAVE,
-       SHOW_HEARTBEAT, SHOW_FIREWORKS, SHOW_LITESHOW, SHOW_BLOOM, SHOWS };
+       SHOW_HEARTBEAT, SHOW_FIREWORKS, SHOW_LITESHOW, SHOW_BLOOM, SHOW_MOOD, SHOWS };
 static const char *const show_name[SHOWS] = {"COMET", "RAINBOW", "BREATHE", "RAIN", "SCANNER", "SPARKLE",
-                                             "WAVE", "HEARTBEAT", "FIREWORKS", "LITESHOW", "BLOOM"};
+                                             "WAVE", "HEARTBEAT", "FIREWORKS", "LITESHOW", "BLOOM", "MOOD LAMP"};
 #ifndef DEFAULT_IDLE
 #define DEFAULT_IDLE IDLE_1M
 #endif
@@ -141,15 +141,33 @@ static int32_t showing;                       /* the show is on */
 /* ---- 0.6: LED FX, the effects while you work: HEAT (while playing, each trig key glows by how much its
  * step plays, cool blue to white hot), RIPPLE (a press sends a ring of light out along the keys), BREATH
  * (stopped and untouched for 5 s, the trig keys breathe in the active track's colour). */
-enum { FX_HEAT = 1, FX_RIPPLE = 2, FX_BREATH = 4 };
-#define FX_CHOICES 7
+enum { FX_HEAT = 1, FX_RIPPLE = 2, FX_BREATH = 4, FX_SLOW = 8 };   /* 1.2: SLOW, a slow wash behind the trigs */
+#define FX_CHOICES 9
 static const uint8_t fx_bits[FX_CHOICES] = { 0, FX_HEAT, FX_RIPPLE, FX_BREATH, FX_HEAT | FX_RIPPLE,
-                                             FX_RIPPLE | FX_BREATH, FX_HEAT | FX_RIPPLE | FX_BREATH };
-static const char *const fx_name[FX_CHOICES] = { "OFF", "HEAT", "RIPPLE", "BREATH", "HEAT+RIP", "RIP+BRTH", "ALL" };
+                                             FX_RIPPLE | FX_BREATH, FX_HEAT | FX_RIPPLE | FX_BREATH,
+                                             FX_SLOW, FX_SLOW | FX_RIPPLE };
+static const char *const fx_name[FX_CHOICES] = { "OFF", "HEAT", "RIPPLE", "BREATH", "HEAT+RIP", "RIP+BRTH", "ALL", "SLOW", "SLOW+RIP" };
 static int32_t fx = FX_CHOICES - 1;           /* ALL to start */
 static volatile int32_t heat[16];             /* the fires on each of the 16 keys' steps, x velocity */
 static volatile uint32_t fx_ticks, last_fire; /* UI ticks; the tick of the last fire */
 static volatile int32_t play_step = -1;       /* the active track's step, as it plays */
+static volatile int32_t slow_bar;             /* 1.2: loops of the active track (SLOW's clock) */
+static int32_t lock_col;                      /* 1.2: LED LOCKS: 0 off, else the family + 1 */
+static uint16_t fx_lit;                       /* 1.2: the trig keys LED FX lit this frame */
+/* 1.2: SCALE LIGHTS: in the chromatic keyboard, the keys of a scale light up (the root brighter), the rest dark */
+enum { SC_OFF, SC_MAJOR, SC_MINOR, SC_DORIAN, SC_PHRYG, SC_LYDIAN, SC_MIXO, SC_PMAJ, SC_PMIN, SC_BLUES, SC_HMIN, SCALES };
+static const char *const scale_name[SCALES] = { "OFF", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYD",
+                                                "PENTA MAJ", "PENTA MIN", "BLUES", "HARM MIN" };
+static const uint16_t scale_bits[SCALES] = {   /* bit n: n semitones above the root is in the scale */
+    0, 0xab5, 0x5ad, 0x6ad, 0x5ab, 0xad5, 0x6b5, 0x295, 0x4a9, 0x4e9, 0x9ad };
+static const char *const note_name[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+static int32_t scale_sel, scale_root;          /* the scale; its root, 0 = the keyboard's C (trig 9) */
+/* the chromatic keyboard as the stock lights it: trig 2, 3, 5, 6, 7 the black keys, 9-16 the white ones */
+static const int8_t key_semi[16] = { -1, 1, 3, -1, 6, 8, 10, -1, 0, 2, 4, 5, 7, 9, 11, 12 };
+/* 1.2: LFO LIGHT: the LFO key pulses with the active track's LFO 1 or 2 */
+static int32_t lfo_light;                      /* 0 off, 1 LFO 1, 2 LFO 2 */
+#define LFO_STATE0 0x421f4e34u                 /* the audio LFOs' states: + 0x28 (2 track + lfo); +0x10 the output */
+#define LED_LFO_KEY 23                         /* the LFO page key's LED */
 static int32_t quiet;                         /* ticks with no key or knob (0.7: sound no longer counts) */
 static int32_t rec_on, rec_live, rec_down, play_down;   /* 0.7: recording, from the RECORD key (9) */
 #define RIPPLES 4
@@ -162,6 +180,7 @@ static const uint8_t ramp[FAMILIES][5] = {
     {3, 4, 5, 6, 0}, {31, 32, 33, 34, 0}, {23, 24, 0}, {9, 10, 11, 12, 0}, {18, 0}, {25, 0}, {19, 0},
     {14, 15, 16, 17, 0}, {40, 0}, {26, 27, 29, 30, 0}, {20, 21, 22, 0}};
 static const uint8_t show_fams[] = {F_RED, F_ORANGE, F_YELLOW, F_GREEN, F_CYAN, F_BLUE, F_LILAC, F_MAGENTA, F_WHITE};
+static const uint8_t slow_fams[] = {F_BLUE, F_LILAC, F_CYAN, F_MAGENTA, F_TEAL, F_SKY};   /* 1.2: SLOW's washes, cool and calm */
 #define SHOW_FAMS ((int32_t)sizeof(show_fams))
 
 static int32_t ramp_len(int32_t f)
@@ -277,6 +296,8 @@ static uint32_t checksum(const uint8_t *p, int32_t n)
     return s;
 }
 
+#define X12_MAGIC 0x4c583132u               /* "LX12": 1.2's settings, at +384 in the block */
+struct x12_save { uint32_t magic; uint8_t scale, root, lfo, pad; uint32_t sum; };
 #define TRK_MAGIC 0x4c54524bu               /* "LTRK": the per-track colours, at +256 in the block */
 struct trk_save { uint32_t magic; uint8_t col[TRACKS]; uint32_t sum; };
 
@@ -296,6 +317,12 @@ static void load(void)
     if (EMMC_READ(SAVE_BLOCK, 512, block) != 0)
         return;
     load_tracks();
+    struct x12_save *x = (struct x12_save *)(block + 384);
+    if (x->magic == X12_MAGIC && x->sum == checksum(block + 384, (int32_t)((uint8_t *)&x->sum - (block + 384)))) {
+        if (x->scale < SCALES) scale_sel = x->scale;
+        if (x->root < 12) scale_root = x->root;
+        if (x->lfo < 3) lfo_light = x->lfo;
+    }
     struct save *s = (struct save *)block;
     if (s->magic != SAVE_MAGIC || s->version != SAVE_VERSION
         || s->sum != checksum(block, (int32_t)((uint8_t *)&s->sum - block)))
@@ -305,6 +332,7 @@ static void load(void)
     if (s->show < SHOWS) show = s->show;
     if (s->edit < FAMILIES) edit = s->edit;
     if (s->pad[0] >= 1 && s->pad[0] <= FX_CHOICES) fx = s->pad[0] - 1;
+    if (s->pad[1] >= 1 && s->pad[1] <= FAMILIES + 1) lock_col = s->pad[1] - 1;   /* 1.2 */
     for (int32_t f = 0; f < FAMILIES; f++)
         for (int32_t c = 0; c < 3; c++)
             custom[f][c] = s->custom[f][c] > 31 ? 31 : s->custom[f][c];
@@ -322,6 +350,7 @@ static void save(void)
     s->show = (uint8_t)show;
     s->edit = (uint8_t)edit;
     s->pad[0] = (uint8_t)(fx + 1);
+    s->pad[1] = (uint8_t)(lock_col + 1);
     for (int32_t f = 0; f < FAMILIES; f++)
         for (int32_t c = 0; c < 3; c++)
             s->custom[f][c] = custom[f][c];
@@ -331,6 +360,10 @@ static void save(void)
     for (int32_t i = 0; i < TRACKS; i++)
         r->col[i] = trk_col[i];
     r->sum = checksum(block + 256, (int32_t)((uint8_t *)&r->sum - (block + 256)));
+    struct x12_save *x = (struct x12_save *)(block + 384);
+    x->magic = X12_MAGIC;
+    x->scale = (uint8_t)scale_sel; x->root = (uint8_t)scale_root; x->lfo = (uint8_t)lfo_light;
+    x->sum = checksum(block + 384, (int32_t)((uint8_t *)&x->sum - (block + 384)));
     EMMC_WRITE(SAVE_BLOCK, 512, block);
 }
 
@@ -678,6 +711,11 @@ static int32_t newer_colour(int32_t s, int32_t step)
         int32_t lvl = beat[((step - d) % 12 + 12) % 12];
         return lvl > 4 ? 2 : fade((step / 120) % 2 ? F_MAGENTA : F_RED, lvl);
     }
+    case SHOW_MOOD: {                         /* 1.2: a soft lamp: the colour drifts through the theme, 5 s a
+                                                 colour, spread a little across the keys, breathing slowly */
+        int32_t f = show_fams[(step / 50 + s / 6) % SHOW_FAMS];
+        return fade(f, 1 + absi((step + s * 3) % 60 - 30) / 15);
+    }
     default:                                  /* RAIN, SPARKLE, FIREWORKS: lit trigs fading out */
         return age[s] < DARK ? fade(fam_of[s], show == SHOW_SPARKLE ? age[s] * 2 : age[s]) : 2;
     }
@@ -721,7 +759,9 @@ static void show_frame(uint32_t mgr)
             if (trig_led[s] == led) trig = 1;
         if (trig)
             continue;
-        if (show == SHOW_LITESHOW) {          /* two groups flash in turn, 3 beats a second */
+        if (show == SHOW_MOOD) {              /* 1.2: the other keys glow softly in the lamp's colour */
+            LED_SET(mgr, led, 2, fade(show_fams[(step / 50) % SHOW_FAMS], 3));
+        } else if (show == SHOW_LITESHOW) {   /* two groups flash in turn, 3 beats a second */
             int32_t beat = step / 3, on = ((led + beat) & 1) == 0;
             int32_t lf = (beat / 4) & 1 ? F_RED : F_ORANGE;
             LED_SET(mgr, led, 2, on ? fade(lf, 0) : fade(lf, 3));
@@ -791,8 +831,9 @@ static void fx_frame(uint32_t mgr)
         if (c == 2 && lv >= 3) c = shade(f, n - 1);
         for (int32_t s = 0; s < 16; s++) if (lit[s] < 0) lit[s] = c;
     }
+    fx_lit = 0;
     for (int32_t s = 0; s < 16; s++)
-        if (lit[s] >= 0) LED_SET(mgr, TRIG_LED(s), 2, lit[s]);
+        if (lit[s] >= 0) { LED_SET(mgr, TRIG_LED(s), 2, lit[s]); fx_lit |= (uint16_t)(1u << s); }
 }
 
 /* ev_fire_vel (seq-events, interrupt level): a step plays: its key warms */
@@ -808,7 +849,10 @@ void ledc_fire(int32_t track, int32_t step, int32_t *vel)
 void ledc_step(int32_t track, int32_t step, int32_t first, uint32_t *trig)
 {
     (void)first; (void)trig;
-    if (track == ACTIVE_TRACK) { play_step = step; last_fire = fx_ticks; }
+    if (track == ACTIVE_TRACK) {
+        if (step < play_step || (step == 0 && play_step != 0)) slow_bar++;   /* 1.2: the track wrapped: a bar */
+        play_step = step; last_fire = fx_ticks;
+    }
 }
 
 /* ---- the LED frame: the preview on the trig keys, then the stock views ------------------------------ */
@@ -816,8 +860,127 @@ void ledc_step(int32_t track, int32_t step, int32_t first, uint32_t *trig)
  * nonzero, then for each trig a byte: 0 dark, else the family + 1 in bits 0-3 and how dim (0-4) in bits 4-6. */
 extern volatile uint8_t digiarcade_leds[] __attribute__((weak));
 extern volatile uint8_t visuals_leds[] __attribute__((weak));   /* VISUALS 0.5: its screensavers, the same way */
+
+/* ---- 1.2: after the stock view has set the keys: LOCK COLOURS and SLOW ------------------------------
+ * The LedManager keeps, per LED, whether it was set this frame (+44 + 4 led) and the colour (+224 + 4 led);
+ * the first setter wins (0x400083a0), so to change a key the stock view set we clear its flag and set it
+ * again, which also sends it to the panel. */
+#define LED_FLAG(m, l)   (*(volatile int32_t *)((m) + 44u + 4u * (uint32_t)(l)))
+#define LED_COLOUR(m, l) (*(volatile int32_t *)((m) + 224u + 4u * (uint32_t)(l)))
+typedef uint32_t (*fn0)(void);
+typedef uint32_t (*fn1)(uint32_t);
+typedef uint32_t (*fn2)(uint32_t, uint32_t);
+#define APP()          (((fn0)0x40138882)())
+#define PROJECT(a)     (((fn1)0x40014d86)(a))
+#define ACTIVE(p)      (((fn1)0x4001d24e)(p))
+#define PATTERNS(a)    (((fn1)0x40015786)(a))
+#define TRACK_PAT(s,t) (((fn2)0x40012a02)((s), (t)))
+#define TRACK_LEN(t)   ((int32_t)((fn1)0x40024700)(t))
+#define STEP_BITS(t, st, m) (((int32_t (*)(uint32_t, int32_t, int32_t))0x40023b32)((t), (st), (m)))
+#define LOCK_READ(t, st, sl) (((int32_t (*)(uint32_t, int32_t, int32_t))0x40023c7a)((t), (st), (sl)))
+#define SLOTS 53
+static uint16_t lk_pg[4];                    /* per page of 16: the steps with a lock (any of the 53 slots) */
+static uint16_t trig_pg[4];                  /* per page: the steps with a trig */
+static int32_t lk_len = 16, lk_scan;         /* the track's length; the scan's next step */
+static uint32_t lk_pat;                      /* the track pattern being scanned */
+
+static void post_set(uint32_t mgr, int32_t led, int32_t colour)
+{
+    LED_FLAG(mgr, led) = 0;
+    LED_SET(mgr, led, 2, colour);
+}
+/* the ramp position of a red entry (0 brightest), -1 if it isn't one */
+static int32_t red_level(int32_t c)
+{
+    if (c < 3 || c >= ENTRIES || family[c] != F_RED) return -1;
+    int32_t n = ramp_len(F_RED);
+    for (int32_t i = 0; i < n; i++) if (ramp[F_RED][i] == c) return i;
+    return 0;
+}
+/* a few steps a frame, so a whole pattern takes about a second at most */
+static void lock_scan(void)
+{
+    uint32_t app = APP(), pat = TRACK_PAT(PATTERNS(app), ACTIVE(PROJECT(app)));
+    if (pat != lk_pat) { lk_pat = pat; lk_scan = 0; for (int32_t p = 0; p < 4; p++) lk_pg[p] = trig_pg[p] = 0; }
+    if (!pat) return;
+    lk_len = TRACK_LEN(pat);
+    if (lk_len < 1 || lk_len > 64) lk_len = 16;
+    for (int32_t k = 0; k < 4; k++) {
+        int32_t st = lk_scan, any = 0;
+        lk_scan = (lk_scan + 1) % lk_len;
+        uint16_t bit = (uint16_t)(1u << (st & 15)), *tp = &trig_pg[st >> 4], *lp = &lk_pg[st >> 4];
+        if (STEP_BITS(pat, st, 1)) *tp |= bit; else *tp &= (uint16_t)~bit;
+        for (int32_t sl = 0; sl < SLOTS && !any; sl++)
+            if (LOCK_READ(pat, st, sl) != -1) any = 1;
+        if (any) *lp |= bit; else *lp &= (uint16_t)~bit;
+    }
+}
+static void post_frame(uint32_t mgr, int32_t free_keys)
+{
+    int32_t bits = fx_bits[fx];
+    if (lock_col) lock_scan();
+    int32_t led[16], col[16];
+    uint16_t lit = 0;                         /* the keys the stock view lit as a trig (red) */
+    for (int32_t s = 0; s < 16; s++) {
+        led[s] = TRIG_LED(s);
+        col[s] = LED_FLAG(mgr, led[s]) >= 2 ? LED_COLOUR(mgr, led[s]) : 2;   /* mode 1 shows the key dark */
+        if (red_level(col[s]) >= 0) lit |= (uint16_t)(1u << s);
+    }
+    if (lock_col && free_keys) {
+        /* which page the keys show: the one whose trigs match the lit keys (one may be missing: the playhead) */
+        int32_t pages = (lk_len + 15) / 16, page = -1;
+        for (int32_t p = 0; p < pages && page < 0; p++) {
+            uint16_t m = trig_pg[p];
+            uint16_t miss = m & (uint16_t)~lit;
+            if ((lit & (uint16_t)~m) == 0 && lit && (miss & (uint16_t)(miss - 1)) == 0) page = p;
+        }
+        if (page >= 0) {
+            uint16_t lk = lk_pg[page];
+            for (int32_t s = 0; s < 16; s++)
+                if ((lit >> s & 1) && (lk >> s & 1) && !(fx_lit >> s & 1))
+                {
+                    int32_t lv = red_level(col[s]), n = ramp_len(lock_col - 1);
+                    post_set(mgr, led[s], shade(lock_col - 1, lv < n ? lv : n - 1));
+                }
+        }
+    }
+    /* SCALE LIGHTS: the stock keyboard lights trig 2, 3, 5, 6, 7 and 9-16 in white, the others dark */
+    if (scale_sel && free_keys && lit == 0) {
+        uint16_t on = 0;
+        int32_t white = 1;
+        for (int32_t s = 0; s < 16; s++) if (col[s] > 2) { on |= (uint16_t)(1u << s); if (col[s] >= ENTRIES || family[col[s]] != F_WHITE) white = 0; }
+        if (on == 0xff76 && white) {
+            int32_t f = cur_trk >= 0 && trk_col[cur_trk] ? trk_col[cur_trk] - 1 : F_RED;
+            for (int32_t s = 0; s < 16; s++) {
+                if (key_semi[s] < 0) continue;
+                int32_t n = ((key_semi[s] - scale_root) % 12 + 12) % 12;
+                int32_t c = n == 0 ? rep[F_WHITE] : (scale_bits[scale_sel] >> n & 1) ? rep[f] : 2;
+                post_set(mgr, led[s], c);
+            }
+        }
+    }
+    /* LFO LIGHT: the LFO key, brighter as the LFO rises (audio tracks only) */
+    if (lfo_light && cur_trk >= 0 && cur_trk < 8) {
+        int32_t v = *(volatile int32_t *)(LFO_STATE0 + 0x28u * (uint32_t)(2 * cur_trk + lfo_light - 1) + 0x10u);
+        int32_t f = trk_col[cur_trk] ? trk_col[cur_trk] - 1 : F_RED;
+        int32_t dim = 4 - ((v >> 24) + 128) * 5 / 256;      /* -1 .. 1 -> dim 4 .. 0 */
+        post_set(mgr, LED_LFO_KEY, fade(f, dim));
+    }
+    if ((bits & FX_SLOW) && free_keys && playing_now() && !rec_on) {
+        /* SLOW: behind the trigs, a wash a few keys wide that moves a key each loop of the active track and
+         * changes colour every 4 loops */
+        int32_t centre = slow_bar % 16, f = slow_fams[(slow_bar / 4) % (int32_t)sizeof slow_fams];
+        for (int32_t s = 0; s < 16; s++) {
+            if (col[s] > 2 || (fx_lit >> s & 1)) continue;   /* 0-2: off or the backlight */
+            int32_t d = absi(s - centre); if (d > 8) d = 16 - d;
+            if (d <= 5) post_set(mgr, led[s], fade(f, 2 + d / 2));
+        }
+    }
+}
+
 void ledc_frame(void *arg)
 {
+    int32_t free_keys = 0;              /* 1.2: no override owns the trig keys this frame */
     if (ready && IN_BUILD(digiarcade_leds) && digiarcade_leds[16]) {
         uint32_t mgr = LED_MGR();
         static uint32_t neon;                     /* the other keys: an arcade's neon, drifting */
@@ -867,14 +1030,17 @@ void ledc_frame(void *arg)
                 colour = rep[edit];
             LED_SET(mgr, TRIG_LED(step), 2, colour);
         }
-    } else if (ready && fx_bits[fx]) {
-        fx_frame(LED_MGR());
+    } else {
+        fx_lit = 0;
+        if (ready && fx_bits[fx]) fx_frame(LED_MGR());
+        free_keys = ready;
     }
     VIEWS_LEDS(arg);
+    if (free_keys && (lock_col || scale_sel || lfo_light || (fx_bits[fx] & FX_SLOW))) post_frame(LED_MGR(), 1);
 }
 
 /* ---- SETTINGS rows ---------------------------------------------------------------------------------- */
-enum { ROW_THEME, ROW_EDIT, ROW_R, ROW_G, ROW_B, ROW_IDLE, ROW_SHOW, ROW_FX, ROW_T1 };   /* ROW_T1 + n: track n+1 */
+enum { ROW_THEME, ROW_EDIT, ROW_R, ROW_G, ROW_B, ROW_IDLE, ROW_SHOW, ROW_FX, ROW_LOCKS, ROW_SCALE, ROW_ROOT, ROW_LFO, ROW_T1 };   /* ROW_T1 + n: track n+1 */
 
 static void redraw(void **payload)
 {
@@ -908,6 +1074,13 @@ static void step_row(int32_t row, int32_t delta)
         idle_mode = (idle_mode + d + IDLES) % IDLES;
         idle = 0;
         save_wait = 60;                       /* saved two seconds after the last change */
+        return;
+    case ROW_SCALE: scale_sel = (scale_sel + d + SCALES) % SCALES; save_wait = 60; return;
+    case ROW_ROOT:  scale_root = (scale_root + d + 12) % 12; save_wait = 60; return;
+    case ROW_LFO:   lfo_light = (lfo_light + d + 3) % 3; save_wait = 60; return;
+    case ROW_LOCKS:                           /* 1.2: OFF, or a colour for steps with locks */
+        lock_col = (lock_col + d + FAMILIES + 1) % (FAMILIES + 1);
+        save_wait = 60;
         return;
     case ROW_FX:
         fx = (fx + d + FX_CHOICES) % FX_CHOICES;
@@ -967,6 +1140,14 @@ static void draw_row(int32_t row, void *bmp, int32_t x, int32_t y)
         text = show_name[show];
     else if (row == ROW_FX)
         text = fx_name[fx];
+    else if (row == ROW_SCALE)
+        text = scale_name[scale_sel];
+    else if (row == ROW_ROOT)
+        text = note_name[scale_root];
+    else if (row == ROW_LFO)
+        text = lfo_light == 0 ? "OFF" : lfo_light == 1 ? "LFO 1" : "LFO 2";
+    else if (row == ROW_LOCKS)
+        text = lock_col ? fam_name[lock_col - 1] : "OFF";
     else if (row >= ROW_T1)
         text = trk_col[row - ROW_T1] ? fam_name[trk_col[row - ROW_T1] - 1] : "THEME";
     else {
@@ -995,6 +1176,10 @@ ROW_FNS(b, ROW_B)
 ROW_FNS(idle, ROW_IDLE)
 ROW_FNS(show, ROW_SHOW)
 ROW_FNS(fx, ROW_FX)
+ROW_FNS(locks, ROW_LOCKS)
+ROW_FNS(scale, ROW_SCALE)
+ROW_FNS(root, ROW_ROOT)
+ROW_FNS(lfo, ROW_LFO)
 ROW_FNS(t1, ROW_T1 + 0)   ROW_FNS(t2, ROW_T1 + 1)   ROW_FNS(t3, ROW_T1 + 2)   ROW_FNS(t4, ROW_T1 + 3)
 ROW_FNS(t5, ROW_T1 + 4)   ROW_FNS(t6, ROW_T1 + 5)   ROW_FNS(t7, ROW_T1 + 6)   ROW_FNS(t8, ROW_T1 + 7)
 ROW_FNS(t9, ROW_T1 + 8)   ROW_FNS(t10, ROW_T1 + 9)  ROW_FNS(t11, ROW_T1 + 10) ROW_FNS(t12, ROW_T1 + 11)
@@ -1002,7 +1187,7 @@ ROW_FNS(t13, ROW_T1 + 12) ROW_FNS(t14, ROW_T1 + 13) ROW_FNS(t15, ROW_T1 + 14) RO
 
 /* The rows, in ledc.s (their labels return a std::string, which needs assembly). */
 extern const uint32_t ledc_row_theme[], ledc_row_edit[], ledc_row_r[], ledc_row_g[], ledc_row_b[],
-    ledc_row_idle[], ledc_row_show[], ledc_row_fx[];
+    ledc_row_idle[], ledc_row_show[], ledc_row_fx[], ledc_row_locks[], ledc_row_scale[], ledc_row_root[], ledc_row_lfo[];
 extern const uint32_t ledc_row_t1[], ledc_row_t2[], ledc_row_t3[], ledc_row_t4[], ledc_row_t5[], ledc_row_t6[],
     ledc_row_t7[], ledc_row_t8[], ledc_row_t9[], ledc_row_t10[], ledc_row_t11[], ledc_row_t12[], ledc_row_t13[],
     ledc_row_t14[], ledc_row_t15[], ledc_row_t16[];
@@ -1070,6 +1255,10 @@ void ledc_settings(void *menu)
     core_additem(menu, ledc_row_idle);
     core_additem(menu, ledc_row_show);
     core_additem(menu, ledc_row_fx);
+    core_additem(menu, ledc_row_locks);
+    core_additem(menu, ledc_row_scale);
+    core_additem(menu, ledc_row_root);
+    core_additem(menu, ledc_row_lfo);
     static const uint32_t *const trk_rows[TRACKS] = {ledc_row_t1, ledc_row_t2, ledc_row_t3, ledc_row_t4,
         ledc_row_t5, ledc_row_t6, ledc_row_t7, ledc_row_t8, ledc_row_t9, ledc_row_t10, ledc_row_t11,
         ledc_row_t12, ledc_row_t13, ledc_row_t14, ledc_row_t15, ledc_row_t16};
